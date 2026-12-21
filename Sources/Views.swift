@@ -110,7 +110,12 @@ struct ListView: View {
             if asks.isEmpty && questions.isEmpty { message(tr("Nothing needs you", "Ingen venter på deg")) }
             ForEach(asks) { RowView(row: $0, now: now) }
             ForEach(questions) { t in TalkView(talk: t, now: now) { model.hide(t) } }
-            header(tr("Working now", "Jobber nå"), work.count)
+            HStack(alignment: .lastTextBaseline) {
+                header(tr("Working now", "Jobber nå"), work.count)
+                Spacer()
+                WakeButton(model: model)
+            }
+            WakeResult(model: model)
             if work.isEmpty { message(tr("No threads are working", "Ingen tråder jobber nå")) }
             ForEach(work) { RowView(row: $0, now: now) }
         }
@@ -139,5 +144,52 @@ struct ListView: View {
     }
     func message(_ m: String) -> some View {
         Text(m).font(.system(size: 12)).foregroundStyle(.tertiary).padding(.leading, 28).padding(.vertical, 4)
+    }
+}
+
+/// Asks idle threads that still have work of their own to get going again.
+struct WakeButton: View {
+    @ObservedObject var model: Model
+    var body: some View {
+        Button { model.wakeUp() } label: {
+            HStack(spacing: 5) {
+                if model.wake == .checking { ProgressView().controlSize(.mini) }
+                Text(model.wake == .checking ? tr("CHECKING …", "SJEKKER …") : tr("WHY AREN'T YOU WORKING?", "HVORFOR JOBBER DU IKKE NÅ?"))
+                    .font(.system(size: 9.5, weight: .heavy)).tracking(0.3)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .background(Capsule().fill(Color.accentColor.opacity(model.wake == .checking ? 0.08 : 0.16)))
+            .foregroundStyle(Color.accentColor)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain).disabled(model.wake == .checking).padding(.trailing, 8)
+        .help(tr("Finds threads that stopped although they have work of their own left, and asks them to go on. At most \(Wake.most) at a time.",
+                 "Finner tråder som har stoppet selv om de har noe eget igjen å gjøre, og ber dem fortsette. Høyst \(Wake.most) om gangen."))
+    }
+}
+
+struct WakeResult: View {
+    @ObservedObject var model: Model
+    var body: some View {
+        switch model.wake {
+        case .idle, .checking: EmptyView()
+        case .failed(let m): note(m, .orange)
+        case .done(let woken, let skipped, let failed):
+            note(woken.isEmpty ? tr("Nobody has work of their own left", "Ingen har noe eget igjen å gjøre")
+                               : tr("Got \(woken.count) going again:", "Satte i gang \(woken.count):"), .secondary)
+            ForEach(woken) { w in
+                ThreadButton(id: w.id, time: "", dot: .green, ring: true, padding: 4) {
+                    Text(w.title).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                    Text(w.why).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
+                }
+            }
+            if failed > 0 { note(tr("\(failed) could not be reached", "\(failed) fikk ikke beskjeden"), .orange) }
+            if skipped > 0 {
+                note(tr("Skipped \(skipped) whose provider has no quota left", "Hoppet over \(skipped) som er tom for kvote"), .secondary)
+            }
+        }
+    }
+    func note(_ t: String, _ c: Color) -> some View {
+        Text(t).font(.system(size: 11)).foregroundStyle(c).fixedSize(horizontal: false, vertical: true).padding(.leading, 28).padding(.vertical, 2)
     }
 }

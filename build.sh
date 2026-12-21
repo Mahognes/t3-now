@@ -6,12 +6,12 @@
 #   test       run the tests
 set -e
 cd "${0:A:h}"
-NAME=${NAME:-T3 Now}; EXEC=${EXEC:-T3Now}; ID=${ID:-io.github.mahognes.t3now}; VERSION=${VERSION:-1.0.2}
+NAME=${NAME:-T3 Now}; EXEC=${EXEC:-T3Now}; ID=${ID:-io.github.mahognes.t3now}; VERSION=${VERSION:-1.1.0}
 OUT=build; APP="$OUT/$NAME.app"
 mkdir -p $OUT
 
 if [[ $1 == test ]]; then
-  swiftc -swift-version 5 Sources/Store.swift Tests/main.swift -lsqlite3 -o $OUT/tests
+  swiftc -swift-version 5 Sources/Store.swift Sources/Wake.swift Tests/main.swift -lsqlite3 -o $OUT/tests
   exec $OUT/tests
 fi
 

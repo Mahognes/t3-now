@@ -9,6 +9,7 @@ final class Model: ObservableObject {
     @Published var folded = UserDefaults.standard.bool(forKey: "recentFolded") {
         didSet { UserDefaults.standard.set(folded, forKey: "recentFolded") }
     }
+    @Published var wake: WakeState = .idle
     var changed: () -> Void = {}
 
     // Used on `queue` only.
@@ -36,6 +37,22 @@ final class Model: ObservableObject {
         hidden = (hidden + [t.key]).suffix(200)
         UserDefaults.standard.set(hidden, forKey: "hiddenQuestions")
         changed()
+    }
+
+    /// The "why aren't you working?" button. Runs off the main thread; takes up to a minute.
+    func wakeUp() {
+        guard wake != .checking, !demo else { return }
+        wake = .checking
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result: WakeState
+            do { result = try Wake.go(send: true) } catch { result = .failed((error as? WakeError)?.text ?? "\(error)") }
+            DispatchQueue.main.async {
+                self.wake = result
+                self.queue.async { self.readAt = .distantPast; self.tick() }
+                // The answer stays for a while, then the button is plain again.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 600) { if self.wake == result { self.wake = .idle } }
+            }
+        }
     }
 
     func start() {

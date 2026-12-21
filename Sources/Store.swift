@@ -107,6 +107,28 @@ WHERE t.deleted_at IS NULL AND t.archived_at IS NULL
 ORDER BY mine.at DESC LIMIT 60
 """
 
+// Open threads that have stopped by themselves. Ones a person stopped (cancelled, interrupted) are left alone.
+private let idleSQL = """
+SELECT t.thread_id, t.title, coalesce(json_extract(t.payload_json,'$.modelSelection.instanceId'), ''), r.status,
+       coalesce((SELECT substr(json_extract(payload_json,'$.text'),1,1200) FROM orchestration_v2_projection_messages
+                 WHERE thread_id = t.thread_id AND role = 'user' ORDER BY created_at, message_id LIMIT 1), ''),
+       coalesce((SELECT substr(json_extract(payload_json,'$.text'),1,700) FROM orchestration_v2_projection_messages
+                 WHERE thread_id = t.thread_id AND role = 'user' ORDER BY created_at DESC, message_id DESC LIMIT 1), ''),
+       substr(json_extract(m.payload_json,'$.text'),-1800), m.created_at
+FROM orchestration_v2_projection_threads t
+JOIN orchestration_v2_projection_runs r ON r.rowid =
+  (SELECT rowid FROM orchestration_v2_projection_runs WHERE thread_id = t.thread_id ORDER BY requested_at DESC LIMIT 1)
+JOIN orchestration_v2_projection_messages m ON m.message_id =
+  (SELECT message_id FROM orchestration_v2_projection_messages
+   WHERE thread_id = t.thread_id AND role = 'assistant' ORDER BY created_at DESC, message_id DESC LIMIT 1)
+WHERE t.deleted_at IS NULL AND t.archived_at IS NULL AND r.status IN ('completed','failed') AND m.streaming = 0
+  AND m.created_at > strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days')
+  AND coalesce(json_extract(t.payload_json,'$.settledOverride'),'') <> 'settled'
+  AND coalesce(json_extract(t.payload_json,'$.snoozedUntil'),'') < strftime('%Y-%m-%dT%H:%M:%fZ','now')
+  AND coalesce(json_extract(t.payload_json,'$.lineage.relationshipToParent'),'') <> 'subagent'
+ORDER BY m.created_at DESC
+"""
+
 private let iso: ISO8601DateFormatter = {
     let f = ISO8601DateFormatter()
     f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -244,6 +266,20 @@ final class Store {
         let rc = query(sql) { st in
             guard let t = body(text(st, 3)) else { return }
             out.append(Talk(id: text(st, 0), title: text(st, 1), place: text(st, 2), text: t, at: iso.date(from: text(st, 4)), key: text(st, 5)))
+        }
+        return rc == SQLITE_DONE ? out : nil
+    }
+
+    /// Threads that are not running and not waiting for an approval.
+    func idle() -> [Idle]? {
+        guard case .rows(let live) = live() else { return nil }
+        let busy = Set(live.map(\.id))
+        var out: [Idle] = []
+        let rc = query(idleSQL) { st in
+            let id = text(st, 0)
+            guard !busy.contains(id) else { return }
+            out.append(Idle(id: id, title: text(st, 1), provider: text(st, 2), status: text(st, 3), task: text(st, 4),
+                            asked: text(st, 5), reply: text(st, 6), at: iso.date(from: text(st, 7))))
         }
         return rc == SQLITE_DONE ? out : nil
     }

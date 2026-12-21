@@ -261,6 +261,18 @@ if CommandLine.arguments.contains("--list") {   // print what the app sees, with
     print("ms:", Int(Date().timeIntervalSince(t) * 1000))
     exit(0)
 }
+if CommandLine.arguments.contains("--wake-check") {   // what the button would do, without sending anything
+    let t = Date(), store = Store()
+    if store.open() { store.idle()?.forEach { print("idle |", $0.provider, "|", $0.status, "|", $0.title) } }
+    do {
+        if case .done(let w, let q, _) = try Wake.go(send: false) {
+            w.forEach { print("WAKE |", $0.title, "|", $0.why) }
+            print("woken:", w.count, "out of quota:", q)
+        }
+    } catch { print("error:", (error as? WakeError)?.text ?? "\(error)"); exit(1) }
+    print("s:", Int(Date().timeIntervalSince(t)))
+    exit(0)
+}
 let delegate = App()
 NSApplication.shared.delegate = delegate
 NSApplication.shared.setActivationPolicy(.accessory)
