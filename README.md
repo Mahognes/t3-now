@@ -1,0 +1,57 @@
+# T3 Now
+
+A small macOS menu bar app that shows what your [T3 Code](https://github.com/pingdotgg/t3code) threads are doing, without keeping T3 Code on screen.
+
+<img src="docs/screenshot.png" width="340" alt="The list, with sections for threads waiting for you, threads working now, and threads you recently talked to">
+
+The menu bar shows a bolt with the number of threads working. When a thread needs you, it turns into a bubble with the number waiting. Click it for the list, and click a thread to open it in T3 Code.
+
+- **Waiting for you:** threads with a pending question or approval, plus threads whose last reply ends with a question. Right-click one of those to hide it.
+- **Working now:** every running thread in one flat list, including pinned and grouped threads and subagents. Queued threads and threads waiting for a background task are labelled.
+- **Recently talked to:** the threads you wrote in yourself during the last 30 days. Messages agents send each other don't count.
+
+Right-click the icon for **Show as Window**, **Start at Login** and **Quit**.
+
+## Why
+
+With many threads in groups and pins, it is hard to see at a glance which ones are working. T3 Code's Working section leaves out grouped and pinned threads, and a thread that ends with a plain-text question shows as done. This is a sketch of what one flat overview could look like.
+
+## Install
+
+Needs macOS 14 or later and the T3 Code desktop app. Building needs Apple's command line tools (`xcode-select --install`).
+
+```sh
+git clone https://github.com/Mahognes/t3-now.git
+cd t3-now
+./build.sh install
+```
+
+This builds the app, puts it in `~/Applications` and starts it.
+
+There is also a ready-made app for Apple silicon and Intel under [Releases](https://github.com/Mahognes/t3-now/releases). It is not notarized by Apple, so macOS blocks it the first time. To allow it, open **System Settings → Privacy & Security** and choose **Open Anyway**.
+
+## How it works
+
+The app reads `~/.t3/userdata/statev2.sqlite` through a read-only connection. It never writes to T3 Code's data and makes no network requests. Threads open through `t3code://threads/<environment>/<thread>` links.
+
+Every two seconds it checks `PRAGMA data_version`, and runs its queries only if T3 Code has written something. The heavier "recently talked to" query runs only while the list is open.
+
+| File | Contents |
+| --- | --- |
+| `Sources/Store.swift` | The SQL queries and the rule for spotting a closing question |
+| `Sources/Model.swift` | Polling and state |
+| `Sources/Views.swift` | The list |
+| `Sources/main.swift` | Menu bar item, drop-down and window |
+
+`./build.sh test` runs the tests. Running the app's binary with `--list` prints what it sees, and `--demo` shows made-up threads.
+
+## Limits
+
+- The database is internal to T3 Code, so an update can break this app. It says so in the list if a query stops working. Built against T3 Code Nightly, December 2026.
+- It only shows threads on this Mac, not on linked machines.
+- Closing questions are found by looking for a question mark near the end of the last reply, so it can miss some and include others that need no answer.
+- If your data is not in `~/.t3`, run `defaults write io.github.mahognes.t3now t3Home /path/to/home` and restart the app.
+
+The app is in English, or Norwegian if that is your Mac's language.
+
+This is an unofficial project, not made or endorsed by the T3 Code team. [MIT license](LICENSE).
