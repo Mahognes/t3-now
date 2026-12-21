@@ -13,7 +13,7 @@ final class DropDown: NSPanel {
     override func keyDown(with e: NSEvent) { e.keyCode == 53 ? onCancel() : super.keyDown(with: e) }   // Esc
 }
 
-final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
+final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let model = Model()
     let launched = Date()
     var item: NSStatusItem!
@@ -212,7 +212,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
     }
 
     @objc func clicked() {
-        if NSApp.currentEvent?.type == .rightMouseUp { return menu() }
+        let e = NSApp.currentEvent
+        if e?.type == .rightMouseDown || e?.modifierFlags.contains(.control) == true { return menu() }
         if floating { panel != nil ? closePanel() : show() } else { dropDown != nil ? closeDropDown() : show() }
     }
 
@@ -228,11 +229,14 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
         add(tr("Start at Login", "Start ved innlogging"), #selector(toggleLogin), on: SMAppService.mainApp.status == .enabled)
         m.addItem(.separator())
         m.addItem(withTitle: tr("Quit \(appName)", "Avslutt \(appName)"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
-        m.delegate = self
-        item.menu = m
-        item.button?.performClick(nil)
+        // After this click is finished. Setting `item.menu` for one click instead would lose every second right-click.
+        DispatchQueue.main.async { [self] in
+            guard let b = item.button else { return }
+            b.highlight(true)
+            m.popUp(positioning: nil, at: NSPoint(x: 0, y: b.isFlipped ? b.bounds.maxY + 5 : b.bounds.minY - 5), in: b)
+            b.highlight(false)
+        }
     }
-    func menuDidClose(_ m: NSMenu) { item.menu = nil }
 
     @objc func toggleFloating() {
         closeDropDown(); closePanel()
