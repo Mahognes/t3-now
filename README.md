@@ -2,6 +2,8 @@
 
 A small macOS menu bar app that shows what your [T3 Code](https://github.com/pingdotgg/t3code) threads are doing, without keeping T3 Code on screen.
 
+> **Unofficial.** This is an independent project. It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.
+
 <img src="docs/screenshot.png" width="340" alt="The list, with sections for threads waiting for you, threads working now, and threads you recently talked to">
 
 The menu bar shows a bolt with the number of threads working. When a thread needs you, it turns into a bubble with the number waiting. Click it for the list, and click a thread to open it in T3 Code.
@@ -54,4 +56,4 @@ Every two seconds it checks `PRAGMA data_version`, and runs its queries only if 
 
 The app is in English, or Norwegian if that is your Mac's language.
 
-This is an unofficial project, not made or endorsed by the T3 Code team. [MIT license](LICENSE).
+[MIT license](LICENSE).
