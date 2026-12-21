@@ -22,6 +22,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
     var outsideClicks: Any?
     var opened = Date.distantPast
     var lastApp: NSRunningApplication?   // the app you were in before this one
+    var anchor: (x: CGFloat, screen: NSScreen)?   // where the list hangs
 
     /// Off: the list drops down from the menu bar. On: it is a window that stays on top.
     var floating: Bool {
@@ -33,16 +34,20 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.target = self
         item.button?.action = #selector(clicked)
-        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])   // react to the press, like other menus
         item.button?.imagePosition = .imageLeading
         lastApp = NSWorkspace.shared.frontmostApplication
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] n in
             guard let self, let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication, app != .current else { return }
             self.lastApp = app
-            // Opening from a launcher can briefly pass focus around.
-            if Date().timeIntervalSince(self.opened) > 0.5 { self.closeDropDown() }
+            // Close when you switch app from the keyboard. Apps also come forward on their own; that must not close the list.
+            let typed = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
+            if Date().timeIntervalSince(self.opened) > 0.5, typed < 1 { self.closeDropDown() }
         }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in self?.closeDropDown() }
+        threadOpened = { [weak self] in self?.closeDropDown(returnFocus: false) }
         model.changed = { [weak self] in self?.badge() }
         if demo { model.loadDemo(); badge() } else { model.start() }
         if floating || demo { show() }
@@ -61,13 +66,14 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
     }
 
     func show() {
-        if demo { floating ? showPanel() : showDropDown(); return }
-        model.appear { [self] in floating ? showPanel() : showDropDown() }
+        floating ? showPanel() : showDropDown()
+        if !demo { model.appear() }
     }
 
     func showDropDown() {
         guard dropDown == nil else { return }
         opened = Date()
+        anchor = findAnchor()
         let p = DropDown(contentRect: .init(x: 0, y: 0, width: 340, height: 120),
                          styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         p.onCancel = { [weak self] in self?.closeDropDown() }
@@ -104,21 +110,46 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
         p.makeKeyAndOrderFront(nil)
         p.invalidateShadow()
         item.button?.highlight(true)
-        outsideClicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            self?.closeDropDown()
+        outsideClicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] e in
+            // macOS also reports clicks on our own icon here. Those are handled in `clicked`.
+            guard let self, !self.isOnIcon(e.locationInWindow) else { return }
+            self.closeDropDown()
         }
+    }
+
+    /// The menu bar strip of a screen, also when the bar is hidden in full screen.
+    func menuBar(_ s: NSScreen) -> NSRect {
+        let h = max(NSStatusBar.system.thickness, s.safeAreaInsets.top, s.frame.maxY - s.visibleFrame.maxY)
+        return NSRect(x: s.frame.minX, y: s.frame.maxY - h, width: s.frame.width, height: h + 1)
+    }
+
+    /// Every screen can show the icon, but AppKit only gives the position on one. Follow the pointer if it is on a menu bar.
+    func findAnchor() -> (x: CGFloat, screen: NSScreen)? {
+        let mouse = NSEvent.mouseLocation, icon = item.button?.window
+        if let icon, let s = icon.screen, icon.frame.insetBy(dx: -2, dy: -8).contains(mouse) { return (icon.frame.midX, s) }
+        if let e = NSApp.currentEvent, e.type == .leftMouseDown, let s = NSScreen.screens.first(where: { menuBar($0).contains(mouse) }) {
+            return (mouse.x, s)
+        }
+        guard let s = icon?.screen ?? NSScreen.main else { return nil }
+        return (icon?.frame.midX ?? s.visibleFrame.maxX, s)
+    }
+
+    /// Takes the spot that was clicked, in screen coordinates. The pointer may have moved on since.
+    func isOnIcon(_ spot: NSPoint) -> Bool {
+        guard let anchor else { return false }
+        let half = (item.button?.window?.frame.width ?? 40) / 2 + 2
+        return menuBar(anchor.screen).contains(spot) && abs(spot.x - anchor.x) <= half
     }
 
     /// Centered under the icon, inside the screen. The top edge stays put when the content grows.
     func placeDropDown() {
-        guard let p = dropDown else { return }
-        let icon = item.button?.window?.frame
-        guard let v = (item.button?.window?.screen ?? NSScreen.main)?.visibleFrame else { return }
-        let x = min(max((icon?.midX ?? v.maxX) - p.frame.width / 2, v.minX + 8), v.maxX - p.frame.width - 8)
-        p.setFrameTopLeftPoint(.init(x: x, y: v.maxY - 6))
+        guard let p = dropDown, let anchor else { return }
+        let v = anchor.screen.visibleFrame
+        let x = min(max(anchor.x - p.frame.width / 2, v.minX + 8), v.maxX - p.frame.width - 8)
+        p.setFrameTopLeftPoint(.init(x: x, y: min(v.maxY, menuBar(anchor.screen).minY) - 6))
     }
 
-    func closeDropDown() {
+    func closeDropDown(returnFocus: Bool = true) {
         guard let p = dropDown else { return }
         dropDown = nil
         if let o = outsideClicks { NSEvent.removeMonitor(o); outsideClicks = nil }
@@ -126,7 +157,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelega
         p.close()
         item.button?.highlight(false)
         model.disappear()
-        if NSApp.isActive { lastApp?.activate() }   // only when a launcher activated us
+        if returnFocus, NSApp.isActive { lastApp?.activate() }   // only when a launcher activated us
     }
 
     func showPanel() {

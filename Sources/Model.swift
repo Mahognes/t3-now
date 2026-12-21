@@ -46,12 +46,11 @@ final class Model: ObservableObject {
         timer = t
     }
 
-    /// Reads fresh data, then calls `then` on the main thread. The recent list is only read while the list is open.
-    func appear(_ then: @escaping () -> Void) {
+    /// The list opens at once with what is already known. This refreshes it, and keeps the recent list fresh while it is open.
+    func appear() {
         queue.async {
             self.visible = true; self.recentAt = .distantPast; self.readAt = .distantPast
             self.tick()
-            DispatchQueue.main.async(execute: then)
         }
     }
     func disappear() { queue.async { self.visible = false } }
@@ -70,9 +69,10 @@ final class Model: ObservableObject {
             if v != nil, v == version, now.timeIntervalSince(readAt) < 30 { return }
             version = v; readAt = now
             snap = store.live()
+            if case .failed = snap { version = nil }   // try again on the next tick
             // A question can only appear when a thread stops, so follow the live list.
             if snap != lastLive || now.timeIntervalSince(questionsAt) > 30 { questions = store.questions(); questionsAt = now }
-            if visible, now.timeIntervalSince(recentAt) > 10 { recent = store.recent(); recentAt = now }
+            if visible || recentAt == .distantPast, now.timeIntervalSince(recentAt) > 10 { recent = store.recent(); recentAt = now }
         }
         let first = lastLive == nil
         lastLive = snap

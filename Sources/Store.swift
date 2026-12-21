@@ -140,15 +140,29 @@ func t3IsRunning() -> Bool {
     !NSRunningApplication.runningApplications(withBundleIdentifier: t3BundleID).isEmpty
 }
 
+/// Called when a thread is opened, so the list can get out of the way.
+var threadOpened: () -> Void = {}
+
 func openThread(_ id: String) {
+    defer { threadOpened() }
     let env = (try? String(contentsOf: userdata.appendingPathComponent("environment-id"), encoding: .utf8))?
         .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     let safe = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.~")
     guard let tid = id.addingPercentEncoding(withAllowedCharacters: safe),
           let url = URL(string: "t3code://threads/\(env)/\(tid)"),
           let app = NSRunningApplication.runningApplications(withBundleIdentifier: t3BundleID).first?.bundleURL
+            ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: t3BundleID)
     else { return }
-    NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+    // macOS only lets the active app bring another one forward, and the list never activates us. So take focus, then pass it on.
+    NSApp.activate(ignoringOtherApps: true)
+    NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) { t3, _ in
+        DispatchQueue.main.async {
+            guard let t3 else { return }
+            if t3.isHidden { t3.unhide() }
+            NSApp.yieldActivation(to: t3)
+            t3.activate(from: .current, options: [.activateAllWindows])
+        }
+    }
 }
 
 /// Keeps one read-only connection and its prepared statements. Use from a single queue.
