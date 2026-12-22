@@ -14,7 +14,9 @@ The menu bar shows a bolt with the number of threads working. When a thread need
 
 **WHY AREN'T YOU WORKING?** is a button for threads that closed one case and forgot the rest. It looks at threads that stopped by themselves in the last week, has Claude pick those that still have work of their own, and sends each a message asking it to go on, five at most. Threads whose provider has no quota left are skipped, and so are threads you stopped, settled or snoozed. It needs [Claude Code](https://claude.com/claude-code), and uses some of your subscription: a little for the check, and whatever the threads then do.
 
-Right-click the icon for **Show as Window**, **Start at Login** and **Quit**.
+**Hyper + T** (⌃⌥⇧⌘T) opens and closes the list from anywhere.
+
+Right-click the icon for **Show as Window**, the shortcut, **Start at Login** and **Quit**.
 
 ## Why
 

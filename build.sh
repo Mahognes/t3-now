@@ -6,7 +6,7 @@
 #   test       run the tests
 set -e
 cd "${0:A:h}"
-NAME=${NAME:-T3 Now}; EXEC=${EXEC:-T3Now}; ID=${ID:-io.github.mahognes.t3now}; VERSION=${VERSION:-1.1.0}
+NAME=${NAME:-T3 Now}; EXEC=${EXEC:-T3Now}; ID=${ID:-io.github.mahognes.t3now}; VERSION=${VERSION:-1.1.1}
 OUT=build; APP="$OUT/$NAME.app"
 mkdir -p $OUT
 

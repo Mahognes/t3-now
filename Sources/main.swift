@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import ServiceManagement
+import Carbon.HIToolbox
 
 let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "T3 Now"
 let demo = CommandLine.arguments.contains("--demo")
@@ -30,7 +31,33 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         set { UserDefaults.standard.set(newValue, forKey: "floatingWindow") }
     }
 
+    /// Hyper + T (⌃⌥⇧⌘T) opens and closes the list. Turn it off from the right-click menu.
+    var hotKey: EventHotKeyRef?
+    var hotKeyOn: Bool {
+        get { UserDefaults.standard.object(forKey: "hotKey") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "hotKey") }
+    }
+    static var pressed: () -> Void = {}
+
+    func setHotKey() {
+        if let hotKey { UnregisterEventHotKey(hotKey); self.hotKey = nil }
+        guard hotKeyOn, !demo else { return }
+        var ref: EventHotKeyRef?
+        let mods = UInt32(cmdKey | controlKey | optionKey | shiftKey)
+        let rc = RegisterEventHotKey(UInt32(kVK_ANSI_T), mods, EventHotKeyID(signature: 0x5433_4E57, id: 1),
+                                     GetApplicationEventTarget(), 0, &ref)
+        if rc == noErr { hotKey = ref } else { NSLog("T3 Now: Hyper+T is taken (\(rc))") }
+    }
+
     func applicationDidFinishLaunching(_ n: Notification) {
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+            DispatchQueue.main.async { App.pressed() }
+            return noErr
+        }, 1, &spec, nil, nil)
+        App.pressed = { [weak self] in self?.toggle() }
+        setHotKey()
+
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.target = self
         item.button?.action = #selector(clicked)
@@ -214,6 +241,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func clicked() {
         let e = NSApp.currentEvent
         if e?.type == .rightMouseDown || e?.modifierFlags.contains(.control) == true { return menu() }
+        toggle()
+    }
+
+    func toggle() {
         if floating { panel != nil ? closePanel() : show() } else { dropDown != nil ? closeDropDown() : show() }
     }
 
@@ -226,6 +257,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             m.addItem(i)
         }
         add(tr("Show as Window", "Vis som eget vindu"), #selector(toggleFloating), on: floating)
+        add(tr("Hyper + T Opens the List", "Hyper + T åpner listen"), #selector(toggleHotKey), on: hotKeyOn)
         add(tr("Start at Login", "Start ved innlogging"), #selector(toggleLogin), on: SMAppService.mainApp.status == .enabled)
         m.addItem(.separator())
         m.addItem(withTitle: tr("Quit \(appName)", "Avslutt \(appName)"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
@@ -243,6 +275,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         floating.toggle()
         if floating { show() }
     }
+    @objc func toggleHotKey() { hotKeyOn.toggle(); setHotKey() }
     @objc func toggleLogin() {
         do {
             if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
