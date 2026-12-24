@@ -14,6 +14,8 @@ The menu bar shows a bolt with the number of threads working. When a thread need
 
 **WHY AREN'T YOU WORKING?** is a button for threads that closed one case and forgot the rest. It looks at threads that stopped by themselves in the last week, has Claude pick those that still have work of their own, and sends each a message asking it to go on, five at most. Threads whose provider has no quota left are skipped, and so are threads you stopped, settled or snoozed. It needs [Claude Code](https://claude.com/claude-code), and uses some of your subscription: a little for the check, and whatever the threads then do.
 
+**YOU HAVE A MANDATE** is a button for threads that wait for you to choose something they could decide themselves. Claude picks them in the same way, five at most, and each gets a message telling it to decide and carry on. That includes questions open in T3 Code, but never approvals. It skips questions only you can answer, questions you have hidden, and anything about money, deleting, publishing or contacting others. The message also tells the thread to keep asking you about those.
+
 **Hyper + T** (⌃⌥⇧⌘T) opens and closes the list from anywhere.
 
 Right-click the icon for **Show as Window**, the shortcut, **Start at Login** and **Quit**.
@@ -38,19 +40,19 @@ There is also a ready-made app for Apple silicon and Intel under [Releases](http
 
 ## How it works
 
-The app reads `~/.t3/userdata/statev2.sqlite` through a read-only connection. It never writes to T3 Code's data, and makes no network requests unless you press the button. The button sends the title, first and last message, and end of the last reply of up to 30 idle threads to Claude through your own `claude` command, and messages threads with T3 Code's `t3 thread send`. Threads open through `t3code://threads/<environment>/<thread>` links.
+The app reads `~/.t3/userdata/statev2.sqlite` through a read-only connection. It never writes to T3 Code's data, and makes no network requests unless you press one of the two buttons. A button sends the title, first and last message, and end of the last reply (or the open question) of up to 30 stopped threads to Claude through your own `claude` command, and messages threads with T3 Code's `t3 thread send`. Threads open through `t3code://threads/<environment>/<thread>` links.
 
 Every two seconds it checks `PRAGMA data_version`, and runs its queries only if T3 Code has written something. The heavier "recently talked to" query runs only while the list is open.
 
 | File | Contents |
 | --- | --- |
 | `Sources/Store.swift` | The SQL queries and the rule for spotting a closing question |
-| `Sources/Wake.swift` | The button: who to wake, and the message |
+| `Sources/Wake.swift` | The two buttons: which threads to message, and the messages |
 | `Sources/Model.swift` | Polling and state |
 | `Sources/Views.swift` | The list |
 | `Sources/main.swift` | Menu bar item, drop-down and window |
 
-`./build.sh test` runs the tests. Running the app's binary with `--list` prints what it sees, `--wake-check` prints who the button would wake without sending anything, and `--demo` shows made-up threads.
+`./build.sh test` runs the tests. Running the app's binary with `--list` prints what it sees, `--wake-check` and `--mandate-check` print which threads each button would message without sending anything, and `--demo` shows made-up threads.
 
 ## Limits
 

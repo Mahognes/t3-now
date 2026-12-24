@@ -9,7 +9,9 @@ final class Model: ObservableObject {
     @Published var folded = UserDefaults.standard.bool(forKey: "recentFolded") {
         didSet { UserDefaults.standard.set(folded, forKey: "recentFolded") }
     }
-    @Published var wake: WakeState = .idle
+    @Published var wake: [Nudge: WakeState] = [:]
+    /// One check at a time, so the two buttons never message the same thread at once.
+    var checking: Bool { wake.values.contains(.checking) }
     var changed: () -> Void = {}
 
     // Used on `queue` only.
@@ -39,18 +41,19 @@ final class Model: ObservableObject {
         changed()
     }
 
-    /// The "why aren't you working?" button. Runs off the main thread; takes up to a minute.
-    func wakeUp() {
-        guard wake != .checking, !demo else { return }
-        wake = .checking
+    /// The "why aren't you working?" and "you have a mandate" buttons. Runs off the main thread; takes up to a minute.
+    func nudge(_ kind: Nudge) {
+        guard !checking, !demo else { return }
+        wake[kind] = .checking
+        let hidden = Set(hidden)
         DispatchQueue.global(qos: .userInitiated).async {
             let result: WakeState
-            do { result = try Wake.go(send: true) } catch { result = .failed((error as? WakeError)?.text ?? "\(error)") }
+            do { result = try Wake.go(kind, hidden: hidden, send: true) } catch { result = .failed((error as? WakeError)?.text ?? "\(error)") }
             DispatchQueue.main.async {
-                self.wake = result
+                self.wake[kind] = result
                 self.queue.async { self.readAt = .distantPast; self.tick() }
                 // The answer stays for a while, then the button is plain again.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 600) { if self.wake == result { self.wake = .idle } }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 600) { if self.wake[kind] == result { self.wake[kind] = .idle } }
             }
         }
     }

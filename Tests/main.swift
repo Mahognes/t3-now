@@ -24,5 +24,7 @@ same(Wake.emptyProviders(Data("nonsense".utf8)), [], "unreadable limits")
 let answer = #"{"is_error":false,"structured_output":{"threads":[{"n":2,"left":"b"},{"n":2,"left":"again"},{"n":9,"left":"no such"},{"n":0,"left":"no such"}]}}"#
 same(Wake.picks(Data(answer.utf8), count: 3)?.map { "\($0.n) \($0.left)" }, ["1 b"], "picks")
 same(Wake.picks(Data(#"{"is_error":true}"#.utf8), count: 3) == nil, true, "failed answer")
+same(Wake.message(.mandate, "X-choice").contains("X-choice"), true, "mandate message names the decision")
+same(Wake.message(.mandate, "x") == Wake.message(.work, "x"), false, "each button has its own message")
 print(failed == 0 ? "ok" : "\(failed) failed")
 exit(failed == 0 ? 0 : 1)

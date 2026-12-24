@@ -114,7 +114,7 @@ SELECT t.thread_id, t.title, coalesce(json_extract(t.payload_json,'$.modelSelect
                  WHERE thread_id = t.thread_id AND role = 'user' ORDER BY created_at, message_id LIMIT 1), ''),
        coalesce((SELECT substr(json_extract(payload_json,'$.text'),1,700) FROM orchestration_v2_projection_messages
                  WHERE thread_id = t.thread_id AND role = 'user' ORDER BY created_at DESC, message_id DESC LIMIT 1), ''),
-       substr(json_extract(m.payload_json,'$.text'),-1800), m.created_at
+       substr(json_extract(m.payload_json,'$.text'),-1800), m.created_at, m.message_id
 FROM orchestration_v2_projection_threads t
 JOIN orchestration_v2_projection_runs r ON r.rowid =
   (SELECT rowid FROM orchestration_v2_projection_runs WHERE thread_id = t.thread_id ORDER BY requested_at DESC LIMIT 1)
@@ -127,6 +127,28 @@ WHERE t.deleted_at IS NULL AND t.archived_at IS NULL AND r.status IN ('completed
   AND coalesce(json_extract(t.payload_json,'$.snoozedUntil'),'') < strftime('%Y-%m-%dT%H:%M:%fZ','now')
   AND coalesce(json_extract(t.payload_json,'$.lineage.relationshipToParent'),'') <> 'subagent'
 ORDER BY m.created_at DESC
+"""
+
+// Open threads with a question open in T3 Code, one row per question. Threads that also wait for an approval are left out.
+private let askingSQL = """
+SELECT t.thread_id, t.title, coalesce(json_extract(t.payload_json,'$.modelSelection.instanceId'), ''), 'asking',
+       coalesce((SELECT substr(json_extract(payload_json,'$.text'),1,1200) FROM orchestration_v2_projection_messages
+                 WHERE thread_id = t.thread_id AND role = 'user' ORDER BY created_at, message_id LIMIT 1), ''),
+       coalesce((SELECT substr(json_extract(payload_json,'$.text'),1,700) FROM orchestration_v2_projection_messages
+                 WHERE thread_id = t.thread_id AND role = 'user' ORDER BY created_at DESC, message_id DESC LIMIT 1), ''),
+       (SELECT group_concat(json_extract(q.value,'$.question') || coalesce((SELECT group_concat(char(10) || '- ' ||
+                 json_extract(o.value,'$.label'), '') FROM json_each(q.value,'$.options') o), ''), char(10))
+        FROM orchestration_v2_projection_turn_items i, json_each(i.payload_json,'$.questions') q
+        WHERE i.node_id = r.node_id AND i.type = 'user_input_request'), r.created_at, r.runtime_request_id
+FROM orchestration_v2_projection_runtime_requests r
+JOIN orchestration_v2_projection_threads t ON t.thread_id = r.thread_id
+WHERE r.status = 'pending' AND r.kind = 'user_input' AND t.deleted_at IS NULL AND t.archived_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_runtime_requests x
+                  WHERE x.thread_id = r.thread_id AND x.status = 'pending' AND x.kind <> 'user_input')
+  AND coalesce(json_extract(t.payload_json,'$.settledOverride'),'') <> 'settled'
+  AND coalesce(json_extract(t.payload_json,'$.snoozedUntil'),'') < strftime('%Y-%m-%dT%H:%M:%fZ','now')
+  AND coalesce(json_extract(t.payload_json,'$.lineage.relationshipToParent'),'') <> 'subagent'
+ORDER BY r.created_at DESC
 """
 
 private let iso: ISO8601DateFormatter = {
@@ -274,12 +296,19 @@ final class Store {
     func idle() -> [Idle]? {
         guard case .rows(let live) = live() else { return nil }
         let busy = Set(live.map(\.id))
-        var out: [Idle] = []
-        let rc = query(idleSQL) { st in
-            let id = text(st, 0)
-            guard !busy.contains(id) else { return }
+        return stopped(idleSQL, except: busy)
+    }
+
+    /// Threads with a question open, waiting for the person to answer it.
+    func asking() -> [Idle]? { stopped(askingSQL, except: []) }
+
+    private func stopped(_ sql: String, except busy: Set<String>) -> [Idle]? {
+        var out: [Idle] = [], seen = busy
+        let rc = query(sql) { st in
+            let id = text(st, 0), reply = text(st, 6)
+            guard !reply.isEmpty, seen.insert(id).inserted else { return }
             out.append(Idle(id: id, title: text(st, 1), provider: text(st, 2), status: text(st, 3), task: text(st, 4),
-                            asked: text(st, 5), reply: text(st, 6), at: iso.date(from: text(st, 7))))
+                            asked: text(st, 5), reply: reply, at: iso.date(from: text(st, 7)), key: text(st, 8)))
         }
         return rc == SQLITE_DONE ? out : nil
     }

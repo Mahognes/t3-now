@@ -106,16 +106,21 @@ struct ListView: View {
         case .failed(let m): message(m)
         case .rows:
             let asks = model.asking, questions = model.questions, work = model.working
-            header(tr("Waiting for you", "Venter på svar"), asks.count + questions.count)
+            HStack(alignment: .lastTextBaseline) {
+                header(tr("Waiting for you", "Venter på svar"), asks.count + questions.count)
+                Spacer()
+                NudgeButton(model: model, kind: .mandate)
+            }
+            NudgeResult(model: model, kind: .mandate)
             if asks.isEmpty && questions.isEmpty { message(tr("Nothing needs you", "Ingen venter på deg")) }
             ForEach(asks) { RowView(row: $0, now: now) }
             ForEach(questions) { t in TalkView(talk: t, now: now) { model.hide(t) } }
             HStack(alignment: .lastTextBaseline) {
                 header(tr("Working now", "Jobber nå"), work.count)
                 Spacer()
-                WakeButton(model: model)
+                NudgeButton(model: model, kind: .work)
             }
-            WakeResult(model: model)
+            NudgeResult(model: model, kind: .work)
             if work.isEmpty { message(tr("No threads are working", "Ingen tråder jobber nå")) }
             ForEach(work) { RowView(row: $0, now: now) }
         }
@@ -147,36 +152,57 @@ struct ListView: View {
     }
 }
 
-/// Asks idle threads that still have work of their own to get going again.
-struct WakeButton: View {
+/// Messages the threads it fits: go on with your own work, or decide for yourself.
+struct NudgeButton: View {
     @ObservedObject var model: Model
+    let kind: Nudge
+    var checking: Bool { model.wake[kind] == .checking }
+    var title: String {
+        switch kind {
+        case .work: tr("WHY AREN'T YOU WORKING?", "HVORFOR JOBBER DU IKKE NÅ?")
+        case .mandate: tr("YOU HAVE A MANDATE", "DU HAR MANDAT")
+        }
+    }
+    var help: String {
+        switch kind {
+        case .work: tr("Finds threads that stopped although they have work of their own left, and asks them to go on. At most \(Wake.most) at a time.",
+                       "Finner tråder som har stoppet selv om de har noe eget igjen å gjøre, og ber dem fortsette. Høyst \(Wake.most) om gangen.")
+        case .mandate: tr("Finds threads waiting for a choice they can make themselves, and tells them to decide and go on. At most \(Wake.most) at a time.",
+                          "Finner tråder som venter på et valg de kan ta selv, og ber dem bestemme og jobbe videre. Høyst \(Wake.most) om gangen.")
+        }
+    }
     var body: some View {
-        Button { model.wakeUp() } label: {
+        Button { model.nudge(kind) } label: {
             HStack(spacing: 5) {
-                if model.wake == .checking { ProgressView().controlSize(.mini) }
-                Text(model.wake == .checking ? tr("CHECKING …", "SJEKKER …") : tr("WHY AREN'T YOU WORKING?", "HVORFOR JOBBER DU IKKE NÅ?"))
+                if checking { ProgressView().controlSize(.mini) }
+                Text(checking ? tr("CHECKING …", "SJEKKER …") : title)
                     .font(.system(size: 9.5, weight: .heavy)).tracking(0.3)
             }
             .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(Capsule().fill(Color.accentColor.opacity(model.wake == .checking ? 0.08 : 0.16)))
+            .background(Capsule().fill(Color.accentColor.opacity(model.checking ? 0.08 : 0.16)))
             .foregroundStyle(Color.accentColor)
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain).disabled(model.wake == .checking).padding(.trailing, 8)
-        .help(tr("Finds threads that stopped although they have work of their own left, and asks them to go on. At most \(Wake.most) at a time.",
-                 "Finner tråder som har stoppet selv om de har noe eget igjen å gjøre, og ber dem fortsette. Høyst \(Wake.most) om gangen."))
+        .buttonStyle(.plain).disabled(model.checking).padding(.trailing, 8).help(help)
     }
 }
 
-struct WakeResult: View {
+struct NudgeResult: View {
     @ObservedObject var model: Model
+    let kind: Nudge
+    var nobody: String {
+        kind == .work ? tr("Nobody has work of their own left", "Ingen har noe eget igjen å gjøre")
+                      : tr("Nobody is waiting for a choice they can make themselves", "Ingen venter på et valg de kan ta selv")
+    }
+    func some(_ n: Int) -> String {
+        kind == .work ? tr("Got \(n) going again:", "Satte i gang \(n):") : tr("Gave \(n) a mandate:", "Ga mandat til \(n):")
+    }
     var body: some View {
-        switch model.wake {
+        switch model.wake[kind] ?? .idle {
         case .idle, .checking: EmptyView()
         case .failed(let m): note(m, .orange)
         case .done(let woken, let skipped, let failed):
-            note(woken.isEmpty ? tr("Nobody has work of their own left", "Ingen har noe eget igjen å gjøre")
-                               : tr("Got \(woken.count) going again:", "Satte i gang \(woken.count):"), .secondary)
+            note(woken.isEmpty ? nobody : some(woken.count), .secondary)
             ForEach(woken) { w in
                 ThreadButton(id: w.id, time: "", dot: .green, ring: true, padding: 4) {
                     Text(w.title).font(.system(size: 12, weight: .medium)).lineLimit(1)
